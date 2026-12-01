@@ -10,6 +10,7 @@ Once an hour the site checks the albums folder in Dropbox. It fetches web-sized 
 - Public albums anyone can see, and private albums that need the gallery password (see [Public and private albums](#public-and-private-albums))
 - An **Albums** page, like Flickr's: a card for each album with its cover photo, name and photo count. The header has **Albums**, **Tags** and **Favourites** tabs, and each album has an **All albums** link back
 - Signed in as the owner, the picture button in the full-screen view makes that photo its album's cover (otherwise the album's first photo is used)
+- Photos in an album show newest first, or in an order you arrange by dragging (see [Arranging photos in an album](#arranging-photos-in-an-album))
 - Photos laid out in justified rows, so every photo keeps its shape
 - A full-screen viewer with arrows, keyboard keys (← → Esc, Space for the slideshow, F for favourite, Z for zoom) and swiping on phones
 - Zoom like Flickr: click the photo to fill the screen, click again to see it at full detail (the web copy's own size, up to 2048 pixels) and move the mouse or drag to look around; click again or press Esc to go back
@@ -30,7 +31,7 @@ Photographs/Albums/
   Album 2 Abandoned/         ← shows as "Abandoned", second
 ```
 
-A number at the start of the folder name sets the order on the Albums page and isn't shown: `Album 1 Vehicles` and `01 Vehicles` both appear as **Vehicles**. Photos within an album are sorted by file name, so date-prefixed names come out in date order. Subfolders inside an album are included in that album. Hidden folders (starting with a dot) are skipped.
+A number at the start of the folder name sets the order on the Albums page and isn't shown: `Album 1 Vehicles` and `01 Vehicles` both appear as **Vehicles**. Photos within an album show newest first, by the date at the start of the file name, unless you've [arranged them yourself](#arranging-photos-in-an-album). Subfolders inside an album are included in that album. Hidden folders (starting with a dot) are skipped.
 
 For the cover, the site uses an image placed directly in the albums folder. If there isn't one, it uses the first photo of the first album, or the file named in `cover_photo` in the settings.
 
@@ -47,6 +48,17 @@ Signed in as the owner, open an album: under its name is a button showing a glob
 - Without the password, the cover shows only a photo that is loose in the albums folder or in a public album. If your cover is in a private album, the first photo of the first public album is used instead.
 - Making an album private doesn't turn off share links already made for its photos. Use **Stop sharing** for those.
 - Settings are saved on the site in `data/albums.json`.
+
+## Arranging photos in an album
+
+Albums show their photos newest first, by the date at the start of each file name. To put an album's photos in an order of your own, sign in as the owner, open the album and click **Arrange** (next to **Public**/**Private**).
+
+- The album shows as numbered square thumbnails. Drag a photo to where you want it; the others make room. On a phone or tablet, hold a photo for a moment, then drag; a quick swipe still scrolls the page. With a keyboard, tab to a photo and use the arrow keys, or Home and End to send it to the start or end.
+- **Save order** puts it live for everyone. **Cancel** leaves the album as it was. **Newest first** sorts the photos back into date order; save to go back to newest first for good.
+- Under the album's name, the owner sees "your order" or "newest first", so you can tell which an album is using.
+- A photo added after you saved an order (from Dropbox or **Add image**) appears first, so it's easy to spot, and is marked **New** when you next arrange the album. Drag it into place and save.
+- Photos that are also shown in the album from another album can be arranged too. Moving a photo to another album takes it out of the old album's order.
+- The order is saved on the site in `data/albums.json`, with the album's other settings. Like those, it's kept under the album's folder name, so renaming the folder in Dropbox starts the album over at newest first.
 
 ## Adding photos and albums from the gallery
 
@@ -154,7 +166,7 @@ photos/              upload this folder to your web space
   share.php          public page for a shared photo; creates and removes share links
   caption.php        saves captions you write (owner only)
   delete.php         moves a photo to the Trash folder (owner only)
-  album.php          makes an album public or private, or sets its cover (owner only)
+  album.php          makes an album public or private, sets its cover or its order (owner only)
   add.php            Add image and Add album pages: uploads to Dropbox (owner only)
   place.php          place-name suggestions from GeoNames (owner only)
   admin.php          connect Dropbox, run a sync, check status

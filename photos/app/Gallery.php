@@ -489,12 +489,20 @@ function set_photo_albums(string $id, string $home, array $also, AlbumSource $so
     }
 
     load_album_settings(); // makes sure the first-time settings exist
-    with_album_settings(function (array $all) use ($id, $newId, $also, $folderOf) {
+    with_album_settings(function (array $all) use ($id, $newId, $home, $also, $folderOf) {
+        $stays = array_map(fn($s) => $folderOf[$s], array_merge([$home], $also));
         foreach ($all as $folder => $s) {
             if (isset($s['also'])) {
                 $all[$folder]['also'] = array_values(array_diff($s['also'], [$id, $newId]));
                 if (!$all[$folder]['also']) {
                     unset($all[$folder]['also']);
+                }
+            }
+            // An album the photo has left forgets its place in that album's order.
+            if (isset($s['order']) && !in_array((string) $folder, $stays, true)) {
+                $all[$folder]['order'] = array_values(array_diff($s['order'], [$id, $newId]));
+                if (!$all[$folder]['order']) {
+                    unset($all[$folder]['order']);
                 }
             }
         }
@@ -535,6 +543,9 @@ function rename_photo_id(string $old, string $new): void
         foreach ($all as $f => $s) {
             if (($s['cover'] ?? null) === $old) {
                 $all[$f]['cover'] = $new;
+            }
+            if (isset($s['order'])) {
+                $all[$f]['order'] = array_map(fn($x) => $x === $old ? $new : $x, $s['order']);
             }
         }
         return $all;
@@ -638,6 +649,116 @@ function newest_first(array $x, array $y): int
     return strnatcasecmp($y['file'], $x['file']);
 }
 
+// ---- Hand-arranged albums -------------------------------------------------
+// The owner can put an album's photos in an order of their own (the Arrange
+// button above its photos). The order is kept in data/albums.json as a list of
+// photo ids under the album's folder name. Without one, the album shows newest
+// first. Photos added after the order was saved aren't in the list yet: they
+// come first, newest first, so they're easy to spot and drag into place.
+
+/** Every photo in the gallery index, by id. */
+function photos_by_id(array $g): array
+{
+    $byId = [];
+    foreach ($g['albums'] ?? [] as $a) {
+        foreach ($a['photos'] as $p) {
+            $byId[$p['id']] = $p;
+        }
+    }
+    return $byId;
+}
+
+/** The owner's order for an album: photo ids, first to last. Empty means newest first. */
+function album_order(array $album, array $settings): array
+{
+    $ids = $settings[(string) ($album['folder'] ?? $album['name'])]['order'] ?? [];
+    return is_array($ids) ? array_values(array_filter($ids, 'is_string')) : [];
+}
+
+/** Put a list of photos (already newest first) in the owner's order; unlisted ones go first. */
+function apply_album_order(array $list, array $order): array
+{
+    if (!$order) {
+        return $list;
+    }
+    $pos = array_flip($order);
+    $fresh = [];
+    $placed = [];
+    foreach ($list as $p) {
+        if (isset($pos[$p['id']])) {
+            $placed[$pos[$p['id']]] = $p;
+        } else {
+            $fresh[] = $p;
+        }
+    }
+    ksort($placed);
+    return array_merge($fresh, array_values($placed));
+}
+
+/**
+ * An album's photos as the page shows them: its own and those from other
+ * albums also shown here, newest first, then in the owner's order if it has
+ * one ($arranged false leaves them newest first).
+ */
+function album_photo_list(array $album, array $byId, array $settings, bool $arranged = true): array
+{
+    $list = $album['photos'];
+    $own = array_flip(array_column($album['photos'], 'id'));
+    foreach (album_also($album, $settings) as $xid) {
+        if (isset($byId[$xid]) && !isset($own[$xid])) {
+            $list[] = $byId[$xid] + ['also' => true];
+        }
+    }
+    usort($list, 'newest_first');
+    return $arranged ? apply_album_order($list, album_order($album, $settings)) : $list;
+}
+
+/**
+ * Save the owner's order for an album, found by its slug: photo ids from
+ * first to last. Ids that aren't in the album are left out. An empty list, or
+ * one that is just newest first, clears the order, so the album goes back to
+ * newest first and new photos fall into place by date.
+ * Returns the order saved ([] when cleared), or null if there's no such album.
+ * @param string[] $ids
+ */
+function set_album_order(string $slug, array $ids): ?array
+{
+    $settings = load_album_settings(); // also makes sure the first-time settings exist
+    $g = load_gallery();
+    $byId = photos_by_id($g);
+    foreach ($g['albums'] ?? [] as $a) {
+        if ($a['slug'] !== $slug) {
+            continue;
+        }
+        $default = array_column(album_photo_list($a, $byId, $settings, false), 'id');
+        $in = array_flip($default);
+        $order = [];
+        $seen = [];
+        foreach ($ids as $id) {
+            $id = (string) $id;
+            if (isset($in[$id]) && !isset($seen[$id])) {
+                $seen[$id] = true;
+                $order[] = $id;
+            }
+        }
+        if ($order === $default) {
+            $order = [];
+        }
+        $folder = (string) ($a['folder'] ?? $a['name']);
+        with_album_settings(function (array $all) use ($folder, $order) {
+            $all[$folder] = ($all[$folder] ?? ['public' => false]);
+            if ($order) {
+                $all[$folder]['order'] = $order;
+            } else {
+                unset($all[$folder]['order']);
+            }
+            return $all;
+        });
+        return $order;
+    }
+    return null;
+}
+
 /**
  * The data the gallery page hands to its script. Visitors with the password
  * (and the owner) get every album; everyone else gets only the public ones.
@@ -650,12 +771,9 @@ function gallery_for_page(bool $owner, bool $visitor = true): array
     $settings = load_album_settings();
     $albums = [];
     // Every photo, for albums it is also shown in, and (for the owner) which those are.
-    $byId = [];
+    $byId = photos_by_id($g);
     $alsoOf = [];
     foreach ($g['albums'] ?? [] as $a) {
-        foreach ($a['photos'] as $p) {
-            $byId[$p['id']] = $p;
-        }
         foreach (album_also($a, $settings) as $xid) {
             $alsoOf[$xid][] = $a['slug'];
         }
@@ -665,15 +783,8 @@ function gallery_for_page(bool $owner, bool $visitor = true): array
         if (!$visitor && !$isPublic) {
             continue;
         }
-        // Its own photos, then photos from other albums also shown here, newest first.
-        $list = $a['photos'];
-        $own = array_flip(array_column($a['photos'], 'id'));
-        foreach (album_also($a, $settings) as $xid) {
-            if (isset($byId[$xid]) && !isset($own[$xid])) {
-                $list[] = $byId[$xid] + ['also' => true];
-            }
-        }
-        usort($list, 'newest_first');
+        // Its own photos and those also shown here: the owner's order, or newest first.
+        $list = album_photo_list($a, $byId, $settings);
         $photos = [];
         foreach ($list as $p) {
             $row = [
@@ -696,8 +807,12 @@ function gallery_for_page(bool $owner, bool $visitor = true): array
             }
             $photos[] = $row;
         }
-        $albums[] = ['slug' => $a['slug'], 'name' => $a['name'], 'public' => $isPublic,
+        $row = ['slug' => $a['slug'], 'name' => $a['name'], 'public' => $isPublic,
             'cover' => album_cover_id($a, $settings), 'photos' => $photos];
+        if ($owner) {
+            $row['order'] = album_order($a, $settings); // [] when the album is newest first
+        }
+        $albums[] = $row;
     }
     $coverRow = $visitor ? ($g['cover'] ?? null) : public_cover($g, $settings);
     $cover = null;

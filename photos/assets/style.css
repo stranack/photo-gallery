@@ -131,6 +131,41 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 .vis-btn:disabled { opacity: .5; cursor: progress; }
 .vis-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .album-head .vis-msg { min-height: 1.2em; margin-top: .5rem; letter-spacing: .08em; text-transform: none; font-size: .78rem; }
+/* Owner's buttons under the album name: Public/Private and Arrange */
+.head-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 1rem; }
+.head-actions .vis-btn { margin-top: 0; }
+.pill-btn {
+  display: inline-flex; align-items: center; gap: .45em; padding: .45em .95em;
+  border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); cursor: pointer;
+  font: inherit; font-size: .68rem; letter-spacing: .22em; text-transform: uppercase; transition: border-color .2s, color .2s, background .2s;
+}
+.pill-btn svg { width: 15px; height: 15px; flex: none; }
+.pill-btn:hover { border-color: var(--ink); color: var(--ink); }
+.pill-btn.is-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.pill-btn.is-on:hover { color: var(--bg); opacity: .88; }
+.pill-btn:disabled { opacity: .5; cursor: progress; }
+.pill-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* ---- Arranging an album (owner only) ---- */
+.album-head .arr-help { max-width: 38rem; margin: .9rem auto 0; color: var(--muted); font-size: .88rem; letter-spacing: .01em; text-transform: none; }
+.arr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 1.1rem; }
+.arrange-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-width: 1500px; margin: 0 auto; }
+.arr-tile {
+  position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 3px; background: var(--tile); cursor: grab;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.arr-tile img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+.arr-tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.arr-n, .arr-new {
+  position: absolute; top: 6px; padding: .15em .5em; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff;
+  font-size: .68rem; line-height: 1.4; letter-spacing: .04em; pointer-events: none;
+}
+.arr-n { left: 6px; min-width: 1.9em; text-align: center; }
+.arr-new { right: 6px; background: rgba(176, 96, 20, .9); text-transform: uppercase; letter-spacing: .12em; font-size: .6rem; }
+.arr-hole { opacity: .25; outline: 2px dashed var(--muted); outline-offset: -2px; }
+.arr-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: .95; }
+body.arr-dragging, body.arr-dragging .arr-tile { cursor: grabbing; }
+@media (max-width: 560px) { .arrange-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; } }
 .tab-lock { display: inline-flex; opacity: .75; }
 .tab .tab-lock svg { width: 11px; height: 11px; }
 

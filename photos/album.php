@@ -9,6 +9,10 @@
  *                              puts a photo in album "home" (moving its file in
  *                              Dropbox if that's a change) and also shows it in
  *                              the albums in "also" (slugs)
+ *   POST action=order, slug, ids
+ *                              puts the album's photos in this order (photo ids,
+ *                              comma-separated, first to last); reset=1 goes
+ *                              back to newest first
  */
 declare(strict_types=1);
 require __DIR__ . '/app/bootstrap.php';
@@ -45,6 +49,18 @@ if (($_POST['action'] ?? '') === 'place') {
         log_line('Album change: ' . $e->getMessage());
         reply(500, ['error' => $e->getMessage()]);
     }
+}
+if (($_POST['action'] ?? '') === 'order') {
+    // One comma-separated field, so a long album isn't cut off by PHP's max_input_vars.
+    $ids = !empty($_POST['reset']) ? [] : array_values(array_filter(
+        explode(',', (string) ($_POST['ids'] ?? '')),
+        fn($id) => (bool) preg_match('/^[0-9a-f]{16}$/', $id)
+    ));
+    $order = set_album_order((string) ($_POST['slug'] ?? ''), $ids);
+    if ($order === null) {
+        reply(404, ['error' => 'That album is no longer in the gallery.']);
+    }
+    reply(200, ['slug' => (string) $_POST['slug'], 'order' => $order]);
 }
 if (($_POST['action'] ?? '') === 'cover') {
     $id = (string) ($_POST['id'] ?? '');

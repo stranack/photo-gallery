@@ -123,6 +123,7 @@
   }
 
   function render() {
+    if (arrange && view !== arrange.slug) arrange = null; // leaving the album ends arranging
     renderTabs();
     var head = $('album-head');
     var photos = currentPhotos();
@@ -139,9 +140,22 @@
     } else if (view === 'albums') {
       var all = G.albums.reduce(function (n, a) { return n + a.photos.length; }, 0);
       head.innerHTML = '<h2>Albums</h2><p>' + G.albums.length + (G.albums.length === 1 ? ' album' : ' albums') + ' · ' + count(all) + '</p>';
+    } else if (currentAlbum() && arrange) {
+      head.innerHTML = '<a class="back-link" href="#albums">' + BACK + 'All albums</a>' +
+        '<h2>' + esc(currentAlbum().name) + '</h2><p>Arranging ' + count(arrange.list.length) + '</p>' +
+        '<p class="arr-help">Drag the photos into the order you want. On a phone or tablet, hold a photo for a moment, then drag. ' +
+        'Or tab to a photo and move it with the arrow keys (Home and End for the start and end).</p>' +
+        '<div class="arr-actions">' +
+        '<button type="button" class="pill-btn is-on" data-arr="save">Save order</button>' +
+        '<button type="button" class="pill-btn" data-arr="newest" title="Put the photos back in date order, newest first">Newest first</button>' +
+        '<button type="button" class="pill-btn" data-arr="cancel">Cancel</button></div>' +
+        '<p class="vis-msg" id="arr-msg" role="status"></p>';
     } else if (currentAlbum()) {
       head.innerHTML = '<a class="back-link" href="#albums">' + BACK + 'All albums</a>' +
-        '<h2>' + esc(currentAlbum().name) + '</h2><p>' + count(photos.length) + '</p>' + visibilityButton(currentAlbum());
+        '<h2>' + esc(currentAlbum().name) + '</h2><p>' + count(photos.length) +
+        (G.owner ? ' · ' + (currentAlbum().order && currentAlbum().order.length ? 'your order' : 'newest first') : '') + '</p>' +
+        (G.owner ? '<div class="head-actions">' + visibilityButton(currentAlbum()) + arrangeButton(currentAlbum()) + '</div>' +
+          '<p class="vis-msg" id="vis-msg" role="status"></p>' : '');
     } else {
       head.innerHTML = '';
     }
@@ -155,7 +169,7 @@
     var pub = !!a['public'];
     return '<button type="button" class="vis-btn' + (pub ? ' is-public' : '') + '" id="vis-btn" data-slug="' + esc(a.slug) + '"' +
       ' aria-pressed="' + pub + '" title="' + (pub ? 'Anyone can see this album. Click to make it private.' : 'Only people with the gallery password can see this album. Click to make it public.') + '">' +
-      (pub ? GLOBE : LOCK) + '<span>' + (pub ? 'Public' : 'Private') + '</span></button><p class="vis-msg" id="vis-msg" role="status"></p>';
+      (pub ? GLOBE : LOCK) + '<span>' + (pub ? 'Public' : 'Private') + '</span></button>';
   }
   function toggleVisibility(slug) {
     var a = null;
@@ -175,6 +189,205 @@
       })
       .catch(function (e) { if (btn) btn.disabled = false; var m = $('vis-msg'); if (m) m.textContent = e.message; });
   }
+
+  // ---- Arranging an album's photos (owner only) --------------------------
+  // The Arrange button shows the album as square thumbnails to drag into
+  // order. Nothing changes for visitors until Save order.
+  var ARRANGE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16.8 4v6.5m-2.6-2.6 2.6 2.6 2.6-2.6M7.2 20v-6.5m-2.6 2.6 2.6-2.6 2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var arrange = null; // { slug, list: photos in the new order, dirty }
+
+  function arrangeButton(a) {
+    if (!G.owner || a.photos.length < 2) return '';
+    return '<button type="button" class="pill-btn" data-arr="start" title="Change the order of the photos in this album">' + ARRANGE + '<span>Arrange</span></button>';
+  }
+  function startArrange() {
+    var a = currentAlbum();
+    if (!a) return;
+    arrange = { slug: a.slug, list: a.photos.slice(), dirty: false };
+    render();
+  }
+  function arrangeTiles() {
+    var a = currentAlbum(), saved = (a && a.order) || [];
+    return '<div class="arrange-grid" id="arrange-grid">' + arrange.list.map(function (p, i) {
+      // Photos added since the order was saved aren't in it yet.
+      var fresh = saved.length && saved.indexOf(p.id) < 0;
+      return '<div class="arr-tile" tabindex="0" data-id="' + p.id + '" aria-label="' + esc((label(p) || 'Photo') + ', ' + (i + 1) + ' of ' + arrange.list.length) + '">' +
+        '<img src="' + esc(p.g) + '" alt="" loading="lazy" decoding="async" draggable="false">' +
+        '<span class="arr-n">' + (i + 1) + '</span>' + (fresh ? '<span class="arr-new">New</span>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+  function arrMsg(text) { var m = $('arr-msg'); if (m) m.textContent = text; }
+  // After a drag, read the new order from the page and renumber the tiles.
+  function arrangeFromGrid() {
+    var grid = $('arrange-grid');
+    var at = {};
+    arrange.list.forEach(function (p) { at[p.id] = p; });
+    arrange.list = Array.prototype.map.call(grid.children, function (t, i) {
+      t.querySelector('.arr-n').textContent = i + 1;
+      return at[t.getAttribute('data-id')];
+    });
+    arrange.dirty = true;
+  }
+  // Keyboard: move the photo with focus by one place, a row, or to either end.
+  function arrangeMove(id, to) {
+    var from = -1;
+    arrange.list.forEach(function (p, i) { if (p.id === id) from = i; });
+    to = Math.max(0, Math.min(arrange.list.length - 1, to));
+    if (from < 0 || from === to) return;
+    arrange.list.splice(to, 0, arrange.list.splice(from, 1)[0]);
+    arrange.dirty = true;
+    layout();
+    var t = document.querySelector('.arr-tile[data-id="' + id + '"]');
+    if (t) { t.focus(); t.scrollIntoView({ block: 'nearest' }); }
+    arrMsg('Moved to ' + (to + 1) + ' of ' + arrange.list.length);
+  }
+  function arrangeColumns() {
+    var tiles = $('arrange-grid').children, n = 0;
+    while (n < tiles.length && tiles[n].offsetTop === tiles[0].offsetTop) n++;
+    return Math.max(1, n);
+  }
+  document.addEventListener('keydown', function (e) {
+    var t = arrange && e.target.closest && e.target.closest('.arr-tile');
+    if (!t) return;
+    var id = t.getAttribute('data-id'), i = -1;
+    arrange.list.forEach(function (p, k) { if (p.id === id) i = k; });
+    var to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: arrange.list.length - 1 }[e.key];
+    if (e.key === 'ArrowUp') to = i - arrangeColumns();
+    if (e.key === 'ArrowDown') to = i + arrangeColumns();
+    if (to === undefined) return;
+    e.preventDefault();
+    arrangeMove(id, to);
+  });
+  // Same order the server will show: the new list, unless it is just newest first.
+  function saveArrange() {
+    var a = currentAlbum();
+    if (!a || !arrange) return;
+    var ids = arrange.list.map(function (p) { return p.id; });
+    var newest = arrange.list.slice().sort(newestFirst).map(function (p) { return p.id; });
+    var body = new URLSearchParams({ action: 'order', slug: a.slug });
+    if (ids.join(',') === newest.join(',')) body.set('reset', '1');
+    else body.set('ids', ids.join(','));
+    document.querySelectorAll('[data-arr]').forEach(function (b) { b.disabled = true; });
+    arrMsg('Saving…');
+    fetch('album.php', { method: 'POST', body: body, headers: { 'X-CSRF': G.csrf }, credentials: 'same-origin' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not save the order'); return j; }, function () { throw new Error('Could not save the order (the server sent an error page).'); }); })
+      .then(function (j) {
+        a.order = j.order || [];
+        a.photos = arrange.list;
+        arrange = null;
+        render();
+        var m = $('vis-msg');
+        if (m) m.textContent = a.order.length ? 'Order saved. Visitors now see the photos in this order.' : 'Back to newest first.';
+      })
+      .catch(function (e) {
+        document.querySelectorAll('[data-arr]').forEach(function (b) { b.disabled = false; });
+        arrMsg(e.message);
+      });
+  }
+  function arrangeAction(what) {
+    if (what === 'start') startArrange();
+    else if (what === 'save') saveArrange();
+    else if (what === 'cancel') { arrange = null; render(); }
+    else if (what === 'newest' && arrange) {
+      arrange.list.sort(newestFirst);
+      arrange.dirty = true;
+      layout();
+      arrMsg('Sorted newest first. Save order to keep it.');
+    }
+  }
+  window.addEventListener('beforeunload', function (e) {
+    if (arrange && arrange.dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // Dragging, with a mouse straight away, or on a touch screen after holding
+  // the photo for a moment (so a quick swipe still scrolls the page).
+  var ad = null; // { tile, x, y, offX, offY, ghost, on, timer, lastX, lastY }
+  function adBegin() {
+    var r = ad.tile.getBoundingClientRect();
+    ad.offX = ad.x - r.left;
+    ad.offY = ad.y - r.top;
+    ad.ghost = ad.tile.cloneNode(true);
+    ad.ghost.className = 'arr-tile arr-ghost';
+    ad.ghost.removeAttribute('tabindex');
+    ad.ghost.style.width = r.width + 'px';
+    ad.ghost.style.height = r.height + 'px';
+    document.body.appendChild(ad.ghost);
+    ad.tile.classList.add('arr-hole');
+    document.body.classList.add('arr-dragging');
+    ad.on = true;
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+    adMove(ad.x, ad.y);
+    adScroll();
+  }
+  function adMove(x, y) {
+    ad.lastX = x;
+    ad.lastY = y;
+    ad.ghost.style.transform = 'translate(' + (x - ad.offX) + 'px,' + (y - ad.offY) + 'px) scale(1.04)';
+    var over = document.elementFromPoint(x, y);
+    var target = over && over.closest('.arr-tile');
+    if (!target || target === ad.tile || target.parentNode !== ad.tile.parentNode) return;
+    // The dragged photo takes the place of the one under the pointer.
+    var tiles = Array.prototype.slice.call(ad.tile.parentNode.children);
+    var forward = tiles.indexOf(ad.tile) < tiles.indexOf(target);
+    ad.tile.parentNode.insertBefore(ad.tile, forward ? target.nextSibling : target);
+  }
+  // Scroll the page while a photo is held near the top or bottom of the window.
+  function adScroll() {
+    if (!ad || !ad.on) return;
+    var edge = 70, y = ad.lastY, step = 0;
+    if (y < edge) step = -Math.ceil((edge - y) / 4);
+    else if (y > window.innerHeight - edge) step = Math.ceil((y - (window.innerHeight - edge)) / 4);
+    if (step) { window.scrollBy(0, step); adMove(ad.lastX, ad.lastY); }
+    requestAnimationFrame(adScroll);
+  }
+  function adEnd() {
+    if (!ad) return;
+    clearTimeout(ad.timer);
+    if (ad.on) {
+      ad.ghost.remove();
+      ad.tile.classList.remove('arr-hole');
+      document.body.classList.remove('arr-dragging');
+      arrangeFromGrid();
+      arrMsg('');
+    }
+    ad = null;
+  }
+  document.addEventListener('mousedown', function (e) {
+    var t = arrange && e.button === 0 && e.target.closest('.arr-tile');
+    if (!t) return;
+    e.preventDefault(); // no text selection or image drag
+    t.focus({ preventScroll: true });
+    ad = { tile: t, x: e.clientX, y: e.clientY, on: false };
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!ad) return;
+    if (!ad.on && Math.abs(e.clientX - ad.x) + Math.abs(e.clientY - ad.y) > 5) adBegin();
+    if (ad && ad.on) adMove(e.clientX, e.clientY);
+  });
+  window.addEventListener('mouseup', adEnd);
+  document.addEventListener('touchstart', function (e) {
+    var t = arrange && e.touches.length === 1 && e.target.closest('.arr-tile');
+    if (!t) return;
+    var p = e.touches[0];
+    ad = { tile: t, x: p.clientX, y: p.clientY, on: false };
+    ad.timer = setTimeout(function () { if (ad && !ad.on) adBegin(); }, 300);
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!ad) return;
+    var p = e.touches[0];
+    if (!ad.on) {
+      // Moved before the hold finished: it's a scroll, not a drag.
+      if (Math.abs(p.clientX - ad.x) + Math.abs(p.clientY - ad.y) > 10) { clearTimeout(ad.timer); ad = null; }
+      return;
+    }
+    e.preventDefault(); // keep the page still while dragging
+    adMove(p.clientX, p.clientY);
+  }, { passive: false });
+  document.addEventListener('touchend', adEnd);
+  document.addEventListener('touchcancel', adEnd);
+  document.addEventListener('contextmenu', function (e) {
+    if (arrange && e.target.closest && e.target.closest('.arr-tile')) e.preventDefault(); // long-press menu
+  });
 
   // ---- Albums page: one card per album, like Flickr's ------------------
   function albumCards() {
@@ -196,6 +409,7 @@
     var width = grid.clientWidth;
     lastWidth = width;
     if (view === 'albums') { grid.innerHTML = albumCards(); return; }
+    if (arrange) { grid.innerHTML = arrangeTiles(); return; }
     var photos = currentPhotos();
     var gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 6;
     var target = width < 560 ? 170 : width < 1000 ? 240 : 320;
@@ -568,6 +782,9 @@
         // Take every copy of the photo out of the albums, then put it where it now belongs.
         G.albums.forEach(function (a) {
           for (var k = a.photos.length - 1; k >= 0; k--) if (a.photos[k].id === p.id) a.photos.splice(k, 1);
+          if (a.order && [j.home].concat(j.also).indexOf(a.slug) < 0) {
+            a.order = a.order.filter(function (id) { return id !== p.id; }); // it left this album's order
+          }
         });
         p.home = j.home;
         p.also = j.also;
@@ -575,7 +792,7 @@
           G.albums.forEach(function (a) {
             if (a.slug !== slug) return;
             a.photos.push(p);
-            a.photos.sort(newestFirst);
+            sortAlbum(a);
           });
         });
         if (j.moved && !j.synced) flash('Moved. The gallery catches up at the next sync');
@@ -595,6 +812,18 @@
       return dx < dy ? 1 : -1;
     }
     return String(y.file).localeCompare(String(x.file), undefined, { numeric: true, sensitivity: 'base' });
+  }
+  // An album in the owner's order, if it has one: photos the order doesn't
+  // list yet (just moved here, say) go first, newest first, as on the server.
+  function sortAlbum(a) {
+    a.photos.sort(newestFirst);
+    var order = a.order || [];
+    if (!order.length) return;
+    var pos = {};
+    order.forEach(function (id, i) { pos[id] = i; });
+    var has = function (p) { return Object.prototype.hasOwnProperty.call(pos, p.id); };
+    a.photos = a.photos.filter(function (p) { return !has(p); })
+      .concat(a.photos.filter(has).sort(function (x, y) { return pos[x.id] - pos[y.id]; }));
   }
   function albumName(slug) {
     for (var i = 0; i < G.albums.length; i++) if (G.albums[i].slug === slug) return G.albums[i].name;
@@ -630,6 +859,8 @@
     var t = e.target;
     var fav = t.closest('.fav');
     if (fav) { e.stopPropagation(); toggleFav(fav.getAttribute('data-id')); return; }
+    var arr = t.closest('[data-arr]');
+    if (arr) { arrangeAction(arr.getAttribute('data-arr')); return; }
     var vis = t.closest('.vis-btn');
     if (vis) { toggleVisibility(vis.getAttribute('data-slug')); return; }
     var chip = t.closest('.tag-chip');
