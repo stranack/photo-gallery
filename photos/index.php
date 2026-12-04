@@ -11,8 +11,9 @@ $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password'])) {
     $typed = (string) $_POST['password'];
-    if (gallery_password_usable() && hash_equals((string) cfg('gallery_password'), $typed)) {
-        set_visitor_cookie(true);
+    $match = matching_visitor_password($typed);
+    if ($match !== null) {
+        set_visitor_cookie(true, $match);
         header('Location: ./');
         exit;
     }

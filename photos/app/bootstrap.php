@@ -10,6 +10,7 @@ $GLOBALS['CONFIG'] = [
     'site_title'          => 'Photographs',
     'site_subtitle'       => '',
     'gallery_password'    => '',
+    'guest_passwords'     => [],
     'remember_days'       => 30,
     'admin_password'      => '',
     'dropbox_app_key'     => '',

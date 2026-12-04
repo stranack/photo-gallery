@@ -143,7 +143,7 @@ $signedIn = !empty($_SESSION['admin']) && is_owner();
       <div><dt>Photos on site</dt><dd><?= number_format($ok) ?><?php if (isset($state['complete']) && !$state['complete']): ?> (more still to fetch)<?php endif; ?><?php if ($failedList): ?>, <?= count($failedList) ?> Dropbox couldn't preview<?php endif; ?></dd></div>
       <div><dt>Your captions</dt><dd><?= count($captions) ?> written by you; the rest come from file names</dd></div>
       <div><dt>Shared photos</dt><dd><?= count(load_shares()) ?> with a public page<?= load_shares() ? ' (listed below)' : '' ?></dd></div>
-      <div><dt>Gallery password</dt><dd><?= gallery_password_usable() ? 'Set' : '<span class="err">Not set: visitors can\'t get in until you set <code>gallery_password</code> in config.php</span>' ?></dd></div>
+      <div><dt>Gallery password</dt><dd><?= gallery_password_usable() ? (count(visitor_passwords()) > 1 ? 'Set (' . count(visitor_passwords()) . ' passwords, including guest passwords)' : 'Set') : '<span class="err">Not set: visitors can\'t get in until you set <code>gallery_password</code> in config.php</span>' ?></dd></div>
       <div><dt>Last checked</dt><dd><?= !empty($state['last_sync']) ? h(date('M j, Y g:i a', (int) $state['last_sync'])) : 'Never' ?></dd></div>
       <?php if (!empty($state['last_error'])): ?><div><dt>Last error</dt><dd class="err"><?= h($state['last_error']['message']) ?></dd></div><?php endif; ?>
       <div><dt>PHP</dt><dd><?= h(PHP_VERSION) ?><?= $missing ? ', missing: ' . h(implode(', ', $missing)) : ', all needed extensions present' ?></dd></div>

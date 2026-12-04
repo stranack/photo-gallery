@@ -79,10 +79,42 @@ function admin_password_usable(): bool
     return CONFIG_LOADED && strlen($p) >= 8 && $p !== 'change-me-to-something-long';
 }
 
+/**
+ * Every password that opens the private albums: gallery_password plus any
+ * in guest_passwords (one password or a list). Each must be at least
+ * 4 characters and not the sample value.
+ */
+function visitor_passwords(): array
+{
+    if (!CONFIG_LOADED) {
+        return [];
+    }
+    $all = array_merge([cfg('gallery_password', '')], (array) cfg('guest_passwords', []));
+    $usable = [];
+    foreach ($all as $p) {
+        $p = is_string($p) ? $p : '';
+        if (strlen($p) >= 4 && $p !== 'change-me' && !in_array($p, $usable, true)) {
+            $usable[] = $p;
+        }
+    }
+    return $usable;
+}
+
 function gallery_password_usable(): bool
 {
-    $p = (string) cfg('gallery_password', '');
-    return CONFIG_LOADED && strlen($p) >= 4 && $p !== 'change-me';
+    return visitor_passwords() !== [];
+}
+
+/** The visitor password that was typed, or null if it matches none. */
+function matching_visitor_password(string $typed): ?string
+{
+    $found = null;
+    foreach (visitor_passwords() as $p) {
+        if (hash_equals($p, $typed)) {
+            $found = $p;
+        }
+    }
+    return $found;
 }
 
 /** Derived from the admin password, so changing it signs out every browser. */
@@ -91,10 +123,33 @@ function owner_token(): string
     return admin_password_usable() ? hash_hmac('sha256', 'gallery-owner-v1', (string) cfg('admin_password')) : '';
 }
 
-/** Derived from the gallery password, so changing it signs out every visitor. */
+/**
+ * Derived from one visitor password, so changing or removing that password
+ * signs out everyone who used it, and no one else.
+ */
+function password_visitor_token(string $password): string
+{
+    return hash_hmac('sha256', 'gallery-visitor-v1', $password);
+}
+
+/**
+ * The token for this browser's visitor sign-in. If it isn't signed in with a
+ * visitor password, the token of the first one (or '' if none is set).
+ */
 function visitor_token(): string
 {
-    return gallery_password_usable() ? hash_hmac('sha256', 'gallery-visitor-v1', (string) cfg('gallery_password')) : '';
+    $cookie = (string) ($_COOKIE['gallery_access'] ?? '');
+    $first = '';
+    foreach (visitor_passwords() as $p) {
+        $t = password_visitor_token($p);
+        if ($cookie !== '' && hash_equals($t, $cookie)) {
+            return $t;
+        }
+        if ($first === '') {
+            $first = $t;
+        }
+    }
+    return $first;
 }
 
 function is_owner(): bool
@@ -108,8 +163,16 @@ function is_visitor(): bool
     if (is_owner()) {
         return true;
     }
-    $t = visitor_token();
-    return $t !== '' && hash_equals($t, (string) ($_COOKIE['gallery_access'] ?? ''));
+    $cookie = (string) ($_COOKIE['gallery_access'] ?? '');
+    if ($cookie === '') {
+        return false;
+    }
+    foreach (visitor_passwords() as $p) {
+        if (hash_equals(password_visitor_token($p), $cookie)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function set_owner_cookie(bool $on): void
@@ -117,9 +180,10 @@ function set_owner_cookie(bool $on): void
     set_cookie('gallery_owner', $on ? owner_token() : '', $on ? 365 : 0);
 }
 
-function set_visitor_cookie(bool $on): void
+function set_visitor_cookie(bool $on, string $password = ''): void
 {
-    set_cookie('gallery_access', $on ? visitor_token() : '', $on ? max(1, (int) cfg('remember_days', 30)) : 0);
+    $on = $on && $password !== '';
+    set_cookie('gallery_access', $on ? password_visitor_token($password) : '', $on ? max(1, (int) cfg('remember_days', 30)) : 0);
 }
 
 /** Token the caption editor sends back, so another site can't post captions in the owner's name. */

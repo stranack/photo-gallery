@@ -16,6 +16,11 @@ return [
     // want to see your photos. Changing it signs out everyone.
     'gallery_password' => 'change-me',
 
+    // Optional: more passwords that open the private albums, each working on
+    // its own, e.g. ['a-second-password']. Removing or changing one signs out only
+    // the people who used it.
+    'guest_passwords' => [],
+
     // How many days a visitor's browser stays signed in.
     'remember_days' => 30,
 

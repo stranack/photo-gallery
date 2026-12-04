@@ -199,6 +199,7 @@ In `photos/app/`, copy `config.sample.php` to `config.php` and set:
 
 - `site_title` and `site_subtitle`: shown on the cover.
 - `gallery_password`: the password you give to people you want to see the gallery.
+- `guest_passwords` (optional): more passwords that also open the private albums, such as `['a-second-password']`. Each works on its own, so you can hand one out and later remove it without changing the main password.
 - `admin_password`: a long, different password for the admin page.
 - `dropbox_app_key` and `dropbox_app_secret`: from step 1.
 - `dropbox_albums_path`: where the albums are in Dropbox, starting with a slash (`/Photographs/Albums`).
@@ -235,7 +236,7 @@ Until the secret exists, the workflow just notes that it skipped the deploy.
 
 ## Privacy
 
-- Public albums are open to anyone with the address. Private albums need the gallery password. Visitors' browsers stay signed in for 30 days (`remember_days`), and changing the password signs everyone out.
+- Public albums are open to anyone with the address. Private albums need the gallery password or one of the guest passwords. Visitors' browsers stay signed in for 30 days (`remember_days`). Changing or removing a password signs out everyone who used that one.
 - The photo copies are in `images/`, which is blocked from the web. Photos are only handed out through `img.php`, which checks on every request that the photo is in a public album or that the visitor has the password, so a copied address of a private photo doesn't work for someone without it.
 - Pages ask search engines not to index them.
 - Favourites live in each visitor's browser. The site doesn't record who favourited what.
